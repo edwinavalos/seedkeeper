@@ -1,56 +1,53 @@
 # Seedkeeper
 
-Seedkeeper reads a local swarm snapshot and asks Transmission how much space is already spoken for. It picks scarce torrents that fit, skips existing info hashes and prints a JSON plan. It never removes torrents or changes client settings.
+Seedkeeper helps a preservation volunteer decide which scarce torrents fit on a Transmission seedbox. It reads a local swarm snapshot, checks live storage and queued downloads, and returns a JSON plan. It can add the selected magnets paused or request immediate transfers.
 
-**Alpha** · Python 3.11+ · standard library only · Transmission legacy HTTP RPC
+**Agents start with [AGENTS.md](AGENTS.md)** for the operating procedure, JSON contract and recovery steps.
 
-## Try it
+## First minute
 
-Use a trusted snapshot of material you can distribute. Transmission must be running. For a local client the default endpoint is `http://127.0.0.1:9091/transmission/rpc`.
+Build from a checkout with Go 1.25+ and Git. The resulting binary has no third-party Go dependencies and needs no Go installation on the machine running it.
 
 ```sh
 git clone https://github.com/edwinavalos/seedkeeper.git
 cd seedkeeper
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-seedkeeper plan snapshot.json --reserve-gib 100
+go build -trimpath -o seedkeeper .
+./seedkeeper --help
+./seedkeeper demo
 ```
 
-For a remote client set `SEEDKEEPER_RPC` to its full HTTPS RPC URL. Provide `SEEDKEEPER_PASSWORD` through your environment or a secret manager. `SEEDKEEPER_USER` defaults to an empty string. Omit both for unauthenticated local RPC. Keep credentials out of URLs and logs.
+The demo runs completely offline. Expect one synthetic selection and 1 GiB remaining. To test a local change, run `go test ./...` and `go vet ./...`.
 
-## Supply a snapshot
+## Live prerequisites
 
-Use a local JSON file compatible with the [ATor](https://github.com/Project-ELYX/ATor) row format. This synthetic example illustrates the schema. Supply a real timestamp from your measurement and a full 40-character v1 info hash for each item.
+- A reachable Transmission daemon exposing legacy HTTP RPC with `torrent-get`, `session-get` and, for writes, `torrent-add`. Keep the download directory on one filesystem and use a single writer.
+- A current, trusted JSON snapshot in the [ATor](https://github.com/Project-ELYX/ATor) row format. Supply the file locally. Use material you have permission to redistribute.
+- A reserve in whole GiB. The CLI estimates capacity and cannot enforce a quota.
+- Peer discovery for transfers. Seedkeeper builds hash-only magnets and ignores supplied tracker URLs. Enable DHT for public swarms.
 
-```json
-{
-  "stats": {"scrape_time": "2026-01-01T12:00:00Z"},
-  "rows": [
-    {"btih": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "data_size_gb": 2.5, "live_seeders": 1}
-  ]
-}
-```
-
-Snapshots must be timezone-aware and at most 18 hours old. Zero-size rows are skipped. The planner interprets sizes as GiB and adds 0.01 GiB plus 1% per estimate. It subtracts the reserve and outstanding downloads from reported free bytes. Pending magnets need a usable size in the feed. Negative remaining bytes indicate a projected shortfall.
-
-## Stage or start
+The default endpoint is `http://127.0.0.1:9091/transmission/rpc`. For remote use set `SEEDKEEPER_RPC` to the full HTTPS RPC URL. Supply credentials via environment injection from a secret manager if needed. See [configuration](AGENTS.md#configuration).
 
 ```sh
-seedkeeper apply snapshot.json --reserve-gib 100 --max-seeders 2
+./seedkeeper plan feed.local.json --reserve-gib 100 --max-seeders 2
 ```
 
-This adds **paused** magnets. Inspect them in Transmission and resume there. To start newly added items immediately, append `--start` to the initial apply command. Existing items retain their state. Starting can expose your IP to peers and upload data.
+Review the selected hashes and projected remaining bytes. To **add paused** entries with the same settings run the following command.
 
-Each invocation recalculates the plan. One-seed items come before two-seed items by default, with randomized ties to spread volunteers across swarms. A preview and subsequent apply can differ. Narrow the input file to restrict selection. Items reporting zero seeds are excluded. Seedkeeper constructs hash-only magnets and ignores feed URLs. Enable DHT for peer discovery.
+```sh
+./seedkeeper apply feed.local.json --reserve-gib 100 --max-seeders 2
+```
 
-## Operational limits
+Apply recalculates the selection. For exact scope, follow the [filtered snapshot procedure](AGENTS.md#3-plan-then-act-within-scope). If authorized to download and upload immediately, append `--start` to the initial apply. Existing entries are never resumed or removed. Starting transfers can expose your IP to peers.
 
-- Use one writer and one download filesystem. The reserve is an estimate. Quotas, preallocation, concurrent writes and inaccurate feed sizes can affect it. Set a filesystem quota if you need a hard limit.
-- An interrupted apply can leave a partial batch. Check the client and rerun with the same snapshot. Full hash matching skips existing entries.
-- This is a one-shot CLI. Schedule nonoverlapping runs externally and refresh the snapshot separately. No deletion, feed hosting or continuous monitoring is included.
-- Treat JSON output as private inventory. Use synthetic fixtures for bug reports.
+## Support boundaries
 
-Run `python -m unittest -v` from the checkout. Tests use simulated RPC and require no live client. Contributions with a regression test are welcome.
+| Supported | Outside current scope |
+| --- | --- |
+| Transmission legacy RPC, optional Basic auth | Other clients, browser login, pure JSON-RPC 2.0 endpoints |
+| v1 40-hex info hashes, hash-only magnets | v2-only torrents, private tracker provisioning |
+| Local snapshot, one invocation at a time | Crawling, downloading feeds, daemon scheduling |
+| Budget estimates and duplicate checks | Quota enforcement, automatic deletion, swarm coordination |
+
+The Go alpha replaces the original Python CLI. Use the file path immediately after the verb, then flags. Ties now use a stable order per endpoint and optional instance ID. An older installed Python command can shadow the new binary, so use `./seedkeeper` to verify your checkout.
 
 [MIT license](LICENSE)

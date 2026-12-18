@@ -1,8 +1,10 @@
+/seedkeeper
+/seedkeeper.exe
+/dist/
+/build/
+.env*
+*.local.json
 __pycache__/
 *.egg-info/
-.venv/
-dist/
-build/
-.env
-*.local.json
 .ruff_cache/
+.venv/

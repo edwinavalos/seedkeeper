@@ -7,14 +7,22 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ['3.11', '3.14']
+        go: ['1.25.x', 'stable']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v7
         with:
-          python-version: ${{ matrix.python }}
-      - run: python -m pip install .
-      - run: seedkeeper --help
-      - run: python -m unittest -v
+          go-version: ${{ matrix.go }}
+          cache: false
+      - run: test -z "$(gofmt -l *.go)"
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+      - run: go build -trimpath -o seedkeeper .
+      - run: ./seedkeeper demo | jq -e '.remaining_bytes == 1073741824 and (.selected | length) == 1'
+      - run: ./seedkeeper plan --help
+      - run: |
+          if ./seedkeeper plan missing.json --reserve-gib 1 >out 2>err; then exit 1; fi
+          test ! -s out
+          jq -e '.error and .write_state == "none"' err

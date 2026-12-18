@@ -1,0 +1,93 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const help = `Seedkeeper — choose scarce torrents for Transmission
+  seedkeeper demo
+  seedkeeper plan FILE --reserve-gib N [--max-seeders N]
+  seedkeeper apply FILE --reserve-gib N [--max-seeders N] [--start]
+
+demo is offline. plan reads inventory. apply stages paused unless --start.
+FILE is a local ATor-style JSON snapshot at most 18 hours old.
+Use whole nonnegative GiB. Default maximum seeders: 2. Zero seeds excluded.
+SEEDKEEPER_RPC defaults to http://127.0.0.1:9091/transmission/rpc
+Optional Basic auth: SEEDKEEPER_USER and SEEDKEEPER_PASSWORD.
+See AGENTS.md for JSON output, support boundaries and recovery.`
+
+func run(args []string) (report, error) {
+	if len(args) == 1 && args[0] == "demo" {
+		h := strings.Repeat("a", 40)
+		return plan(map[string]item{h: {Hash: h, Seeds: 1, Bytes: gib}}, nil, 3*gib, gib, 2, "demo")
+	}
+	if len(args) < 3 || (args[0] != "plan" && args[0] != "apply") {
+		return report{}, errors.New("usage: see seedkeeper --help")
+	}
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	reserveText := fs.String("reserve-gib", "", "")
+	limitText := fs.String("max-seeders", "2", "")
+	start := fs.Bool("start", false, "")
+	parseErr := fs.Parse(args[2:])
+	reserve, rerr := strconv.ParseUint(*reserveText, 10, 33)
+	limit, lerr := strconv.ParseUint(*limitText, 10, 31)
+	if parseErr != nil || fs.NArg() != 0 || rerr != nil || lerr != nil || (*start && args[0] != "apply") {
+		return report{}, errors.New("invalid flags or missing --reserve-gib, see --help")
+	}
+	f, err := os.Open(args[1])
+	if err != nil {
+		return report{}, errors.New("cannot read snapshot file")
+	}
+	defer f.Close()
+	var s snapshot
+	if !readJSON(f, &s, 64<<20) {
+		return report{}, errors.New("invalid snapshot JSON, field types or size over 64 MiB")
+	}
+	rows, err := catalog(s, time.Now())
+	if err != nil {
+		return report{}, err
+	}
+	endpoint := os.Getenv("SEEDKEEPER_RPC")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:9091/transmission/rpc"
+	}
+	c, err := connect(endpoint)
+	if err != nil {
+		return report{}, err
+	}
+	return c.execute(rows, int64(reserve)*gib, int(limit), args[0] == "apply", *start)
+}
+func readJSON(r io.Reader, out any, limit int64) bool {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	return err == nil && int64(len(data)) <= limit && json.Unmarshal(data, out) == nil
+}
+
+func main() {
+	args := os.Args[1:]
+	if (len(args) == 1 || (len(args) == 2 && (args[0] == "plan" || args[0] == "apply"))) && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
+		fmt.Println(help)
+		return
+	}
+	p, err := run(args)
+	if err != nil {
+		failure := map[string]any{"error": err.Error(), "write_state": "none"}
+		if len(p.Selected) > 0 {
+			failure["write_state"] = "unknown"
+			failure["attempted"] = p.Selected
+		}
+		json.NewEncoder(os.Stderr).Encode(failure)
+		os.Exit(1)
+	}
+	if json.NewEncoder(os.Stdout).Encode(p) != nil {
+		os.Exit(1)
+	}
+}
