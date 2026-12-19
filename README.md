@@ -104,3 +104,18 @@ Apply recalculates the selection. For exact scope, follow the [filtered snapshot
 The Go alpha replaces the original Python CLI. Use the file path immediately after the verb, then flags. Ties now use a stable order per endpoint and optional instance ID. An older installed Python command can shadow the new binary, so use `./seedkeeper` to verify your checkout.
 
 [MIT license](LICENSE)
+
+## Testing
+
+Run `go test -race -coverprofile=coverage.out ./...` and `go tool cover -func=coverage.out` to inspect Go statement coverage. The integration tests start a loopback dashboard against a simulated Transmission service. They do not require a live seedbox. GitHub Actions also checks the compiled command's exit behavior.
+
+To run the separate browser checks on macOS or Linux, install Chrome and Node.js 22+ and run these commands from the repository root.
+
+```sh
+go build -o seedkeeper .
+cd tests/browser
+npm ci --ignore-scripts
+npm test
+```
+
+The browser test starts the synthetic demo and verifies filtering, mobile layout, privacy controls, report export and locking during a refresh. Its dependencies are for testing only. Go coverage excludes the browser code. Neither suite demonstrates that an external swarm can deliver a complete copy.

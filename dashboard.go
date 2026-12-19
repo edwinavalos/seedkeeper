@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -246,7 +247,7 @@ func (p *panel) handler(addr string) http.HandlerFunc {
 		}
 	}
 }
-func dashboard(args []string) error {
+func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("dashboard", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	private := fs.Bool("private", false, "")
@@ -290,10 +291,14 @@ func dashboard(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer l.Close()
 	if p.client != nil {
+		done := make(chan struct{})
+		defer func() { <-done }()
 		stop := make(chan struct{})
 		defer close(stop)
 		go func() {
+			defer close(done)
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for {
@@ -311,6 +316,15 @@ func dashboard(args []string) error {
 	if p.token != "" {
 		link += "#" + p.token
 	}
-	fmt.Println(link)
-	return (&http.Server{Handler: p.handler(addr), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 90 * time.Second}).Serve(l)
+	if _, err := fmt.Fprintln(stdout, link); err != nil {
+		return err
+	}
+	server := &http.Server{Handler: p.handler(addr), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 90 * time.Second}
+	stopServer := context.AfterFunc(ctx, func() { server.Close() })
+	defer stopServer()
+	err = server.Serve(l)
+	if errors.Is(err, http.ErrServerClosed) && ctx.Err() != nil {
+		return nil
+	}
+	return err
 }

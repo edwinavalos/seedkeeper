@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -77,17 +78,20 @@ func readJSON(r io.Reader, out any, limit int64) bool {
 }
 
 func main() {
-	args := os.Args[1:]
+	os.Exit(cli(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if (len(args) == 1 || (len(args) == 2 && (args[0] == "dashboard" || args[0] == "plan" || args[0] == "apply"))) && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
-		fmt.Println(help)
-		return
+		fmt.Fprintln(stdout, help)
+		return 0
 	}
 	if len(args) > 0 && args[0] == "dashboard" {
-		if err := dashboard(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+		if err := dashboard(ctx, args[1:], stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	p, err := run(args)
 	if err != nil {
@@ -96,10 +100,11 @@ func main() {
 			failure["write_state"] = "unknown"
 			failure["attempted"] = p.Selected
 		}
-		json.NewEncoder(os.Stderr).Encode(failure)
-		os.Exit(1)
+		json.NewEncoder(stderr).Encode(failure)
+		return 1
 	}
-	if json.NewEncoder(os.Stdout).Encode(p) != nil {
-		os.Exit(1)
+	if json.NewEncoder(stdout).Encode(p) != nil {
+		return 1
 	}
+	return 0
 }

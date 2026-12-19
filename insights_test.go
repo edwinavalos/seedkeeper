@@ -26,6 +26,11 @@ func TestAssessment(t *testing.T) {
 	r.HaveValid++
 	r.Seeds = ptr(0)
 	r.assess()
+	zero := overview{Rows: []transfer{r}}
+	zero.summarize()
+	if zero.Summary.Zero.Copies != 1 || zero.Summary.Zero.Bytes != r.TotalSize {
+		t.Fatal("zero-seed copy misclassified")
+	}
 	if !r.Replica || len(r.Issues) != 0 {
 		t.Fatal(r)
 	}
