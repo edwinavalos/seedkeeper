@@ -40,13 +40,13 @@ func run(args []string) (report, error) {
 	reserveText := fs.String("reserve-gib", "", "")
 	limitText := fs.String("max-seeders", "2", "")
 	start := fs.Bool("start", false, "")
-	parseErr := fs.Parse(args[2:])
+	parseErr := parseOnce(fs, args[2:])
 	reserve, rerr := strconv.ParseUint(*reserveText, 10, 33)
 	limit, lerr := strconv.ParseUint(*limitText, 10, 31)
 	if parseErr != nil || fs.NArg() != 0 || rerr != nil || lerr != nil || (*start && args[0] != "apply") {
 		return report{}, errors.New("invalid flags or missing --reserve-gib, see --help")
 	}
-	f, err := os.Open(args[1])
+	f, err := openFeed(args[1])
 	if err != nil {
 		return report{}, errors.New("cannot read snapshot file")
 	}
@@ -107,4 +107,26 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// Keep flag's normal syntax, but reject contradictory or repeated directives.
+type singleValue struct {
+	flag.Value
+	seen bool
+}
+
+func (s *singleValue) Set(text string) error {
+	if s.seen {
+		return errors.New("repeated option")
+	}
+	s.seen = true
+	return s.Value.Set(text)
+}
+func (s *singleValue) IsBoolFlag() bool {
+	b, ok := s.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+func parseOnce(fs *flag.FlagSet, args []string) error {
+	fs.VisitAll(func(f *flag.Flag) { f.Value = &singleValue{Value: f.Value} })
+	return fs.Parse(args)
 }

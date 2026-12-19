@@ -14,7 +14,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +23,15 @@ import (
 //go:embed dashboard/index.html dashboard/style.css dashboard/app.js
 var assets embed.FS
 
+// wireTransfer accepts only fields requested from Transmission. Snapshot and
+// assessment fields belong exclusively to local calculations.
+type wireTransfer struct {
+	torrent
+	Name                                                                             string
+	Status, RateDownload, RateUpload, TotalSize, UploadedEver, PeersConnected, Error int64
+	PercentDone                                                                      float64
+	HaveValid                                                                        int64
+}
 type transfer struct {
 	Alias string
 	torrent
@@ -51,6 +59,7 @@ type overview struct {
 	Demo                    bool
 }
 type panel struct {
+	ctx               context.Context
 	private           bool
 	aliasKey          string
 	points            []point
@@ -83,24 +92,31 @@ func (p *panel) data() (out overview, failure error) {
 	if p.client == nil {
 		d = example()
 	} else {
-		var inv struct{ Torrents []transfer }
+		ctx := p.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		var inv struct{ Torrents []wireTransfer }
 		var disk struct {
 			Free *int64 `json:"download-dir-free-space"`
 		}
 		fields := strings.Fields("hashString name status rateDownload rateUpload totalSize haveValid leftUntilDone percentDone metadataPercentComplete uploadedEver peersConnected error")
-		if err := p.client.call("torrent-get", map[string]any{"fields": fields}, &inv); err != nil {
+		if err := p.client.callContext(ctx, "torrent-get", map[string]any{"fields": fields}, &inv); err != nil {
 			return d, err
 		}
-		if err := p.client.call("session-get", map[string]any{}, &disk); err != nil {
+		if err := p.client.callContext(ctx, "session-get", map[string]any{}, &disk); err != nil {
 			return d, err
 		}
 		if disk.Free == nil || *disk.Free < 0 || inv.Torrents == nil {
 			return d, errors.New("incomplete Transmission data")
 		}
 		d.Free = *disk.Free
-		d.Rows = inv.Torrents
+		d.Rows = make([]transfer, len(inv.Torrents))
+		for i, r := range inv.Torrents {
+			d.Rows[i] = transfer{torrent: r.torrent, Name: r.Name, Status: r.Status, RateDownload: r.RateDownload, RateUpload: r.RateUpload, TotalSize: r.TotalSize, HaveValid: r.HaveValid, UploadedEver: r.UploadedEver, PeersConnected: r.PeersConnected, Error: r.Error, PercentDone: r.PercentDone}
+		}
 		var s snapshot
-		if f, e := os.Open(p.file); e == nil {
+		if f, e := openFeed(p.file); e == nil {
 			defer f.Close()
 			if readJSON(f, &s, 64<<20) {
 				d.match(s)
@@ -134,7 +150,9 @@ func (p *panel) data() (out overview, failure error) {
 		d.Margin = &budget.Remaining
 	}
 	d.Updated = time.Now()
-	d.summarize()
+	if err := d.summarize(); err != nil {
+		return overview{}, err
+	}
 	p.record(&d)
 	p.last = d
 	return d, nil
@@ -257,7 +275,7 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 	reserve := fs.String("reserve-gib", "", "")
 	capacity := fs.String("capacity-gib", "0", "")
 	port := fs.String("port", "8080", "")
-	if fs.Parse(args) != nil || fs.NArg() != 0 {
+	if parseOnce(fs, args) != nil || fs.NArg() != 0 {
 		return errors.New("invalid dashboard arguments, see --help")
 	}
 	n, e := strconv.ParseUint(*port, 10, 16)
@@ -292,25 +310,6 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	defer l.Close()
-	if p.client != nil {
-		done := make(chan struct{})
-		defer func() { <-done }()
-		stop := make(chan struct{})
-		defer close(stop)
-		go func() {
-			defer close(done)
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for {
-				_, _ = p.data()
-				select {
-				case <-stop:
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
-	}
 	addr := l.Addr().String()
 	link := "http://" + addr + "/"
 	if p.token != "" {
@@ -318,6 +317,25 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	if _, err := fmt.Fprintln(stdout, link); err != nil {
 		return err
+	}
+	if p.client != nil {
+		workerCtx, cancel := context.WithCancel(ctx)
+		p.ctx = workerCtx
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for workerCtx.Err() == nil {
+				_, _ = p.data()
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
 	}
 	server := &http.Server{Handler: p.handler(addr), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 90 * time.Second}
 	stopServer := context.AfterFunc(ctx, func() { server.Close() })

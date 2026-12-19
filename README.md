@@ -61,7 +61,7 @@ Open the printed URL in a browser on the same machine. **Keep the live URL priva
 | Storage forecast | Compare known remaining bytes and pending magnet estimates with the reserve. Click Largest pending to see what is consuming the budget. Unknown sizes suppress the margin. |
 | Trends | Switch between 24 hours and 7 days. Each chart uses its own scale. The four series track free bytes, reserve margin, local full seeds with 0–5 reported seeds and snapshot entries with 1–5 seeds. A missing feed leaves gaps. |
 | Privacy | Hide names clears the search and displays aliases. For stronger protection launch with `--private` so the browser never receives real names. Lock clears the tab and its session token. Anyone holding the original URL can reopen it until you stop the server. |
-| Share report | Preview, copy or download a JSON summary. It includes counts, rounded GiB, snapshot age and reserve warnings. It excludes names, hashes, endpoints, history and credentials. Review the numbers before sharing. |
+| Share report | Preview, copy or download a JSON summary. It includes counts, rounded GiB, snapshot age and reserve warnings. It excludes names, hashes, endpoints, history and credentials. The preview shows the sample time and stays fixed until reopened. A failed refresh closes the preview. Review the numbers before sharing. |
 
 ### Keep trend history across restarts
 
@@ -69,12 +69,12 @@ Open the printed URL in a browser on the same machine. **Keep the live URL priva
 ./seedkeeper dashboard --reserve-gib 100 --feed feed.local.json --private --history-dir ./trends.local
 ```
 
-While the live dashboard process runs it samples Transmission every 15 minutes, including when the tab is closed. It keeps up to seven days of aggregate readings. The optional history directory stores a single file named `seedkeeper-trends-v1.json`. Use a dedicated private directory for each client and reserve configuration, with one writer. The file contains timestamps and metrics. Remove it with the dashboard stopped to reset history. Demo mode uses synthetic history and never writes this file.
+While the live dashboard process runs it samples Transmission every 15 minutes, including when the tab is closed. It keeps up to seven days of aggregate readings. The optional history directory stores a single file named `seedkeeper-trends-v1.json`. Use a dedicated private directory for each client and reserve configuration, with one writer. The file contains timestamps and metrics. If startup rejects future samples after a clock change, check the system clock. If it is correct, keep the original history file and start with a new directory. The dashboard repairs backward time jumps during a running session. Demo mode uses synthetic history and never writes this file.
 
 ## Live prerequisites
 
 - A reachable Transmission daemon exposing legacy HTTP RPC with `torrent-get`, `session-get` and, for writes, `torrent-add`. Keep the download directory on one filesystem and use a single writer.
-- A current, trusted JSON snapshot in the [ATor](https://github.com/Project-ELYX/ATor) row format. Supply the file locally. Use material you have permission to redistribute.
+- A current, trusted JSON snapshot in the [ATor](https://github.com/Project-ELYX/ATor) row format. Use a regular local file and spell each required JSON key exactly once as shown in the [input contract](AGENTS.md#input-contract). Use material you have permission to redistribute.
 - A reserve in whole GiB. The CLI estimates capacity and cannot enforce a quota.
 - Peer discovery for transfers. Seedkeeper builds hash-only magnets and ignores supplied tracker URLs. Enable DHT for public swarms.
 
@@ -118,4 +118,4 @@ npm ci --ignore-scripts
 npm test
 ```
 
-The browser test starts the synthetic demo and verifies filtering, mobile layout, privacy controls, report export and locking during a refresh. Its dependencies are for testing only. Go coverage excludes the browser code. Neither suite demonstrates that an external swarm can deliver a complete copy.
+Browser tests cover the demo plus an authenticated dashboard backed by simulated Transmission. They check filtering, mobile layout, privacy, report export, failed refreshes and session locking. Its dependencies are for testing only. Go coverage excludes the browser code. Neither suite demonstrates that an external swarm can deliver a complete copy.

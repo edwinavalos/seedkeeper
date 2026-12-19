@@ -96,14 +96,22 @@ func (p *panel) record(d *overview) {
 		d.History = append(d.History, now)
 		return
 	}
+	// A wall clock correction can put samples in the future. Replace the
+	// affected tail before saving so the next startup sees ordered history.
+	changed := false
+	for len(p.points) > 0 && p.points[len(p.points)-1].At.After(now.At) {
+		changed = true
+		p.points = p.points[:len(p.points)-1]
+	}
 	for len(p.points) > 0 && now.At.Sub(p.points[0].At) >= retention {
 		p.points = p.points[1:]
 	}
 	if len(p.points) == 0 || !now.At.Truncate(interval).Equal(p.points[len(p.points)-1].At.Truncate(interval)) {
 		p.points = append(p.points, now)
-		if p.path != "" {
-			p.saveFailed = p.saveHistory() != nil
-		}
+		changed = true
+	}
+	if changed && p.path != "" {
+		p.saveFailed = p.saveHistory() != nil
 	}
 	d.SaveFailed = p.saveFailed
 	d.History = append([]point(nil), p.points...)

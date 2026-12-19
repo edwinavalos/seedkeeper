@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,13 +33,16 @@ func connect(raw string) (*client, error) {
 	return &client{endpoint: u.String(), http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (c *client) call(method string, args map[string]any, out any) error {
+	return c.callContext(context.Background(), method, args, out)
+}
+func (c *client) callContext(ctx context.Context, method string, args map[string]any, out any) error {
 	const key = "X-Transmission-Session-Id"
 	body, err := json.Marshal(map[string]any{"method": method, "arguments": args})
 	if err != nil {
 		return err
 	}
 	for range 2 {
-		req, err := http.NewRequest("POST", c.endpoint, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, "POST", c.endpoint, bytes.NewReader(body))
 		if err != nil {
 			return errors.New("invalid RPC endpoint")
 		}

@@ -122,3 +122,107 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  "authenticated private dashboard and stale report recovery",
+  { timeout: 90000 },
+  async (t) => {
+    const { createServer } = require("node:http");
+    const methods = [];
+    const rpc = createServer(async (req, res) => {
+      let data = "";
+      for await (const chunk of req) data += chunk;
+      const { method } = JSON.parse(data);
+      methods.push(method);
+      const args =
+        method === "session-get"
+          ? { "download-dir-free-space": 3 * 1024 ** 3 }
+          : {
+              torrents: [
+                {
+                  name: "sensitive-name",
+                  hashString: "a".repeat(40),
+                  metadataPercentComplete: 0,
+                  leftUntilDone: 0,
+                  status: 4,
+                  seeds: 1,
+                  estimate: 512,
+                },
+              ],
+            };
+      res.end(JSON.stringify({ result: "success", arguments: args }));
+    });
+    rpc.listen(0, "127.0.0.1");
+    await once(rpc, "listening");
+    t.after(() => rpc.close());
+    const server = spawn(
+      path.resolve(__dirname, "../../seedkeeper"),
+      ["dashboard", "--private", "--port", "0", "--reserve-gib", "1"],
+      {
+        env: {
+          ...process.env,
+          SEEDKEEPER_RPC: "http://127.0.0.1:" + rpc.address().port,
+          SEEDKEEPER_PASSWORD: "synthetic",
+          SEEDKEEPER_USER: "",
+        },
+      },
+    );
+    t.after(() => server.kill());
+    const [line] = await once(server.stdout, "data");
+    const link = new URL(line.toString().trim());
+    assert.ok(link.hash.length > 1);
+    const browser = await chromium.launch({
+      channel: "chrome",
+      headless: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const first = page.waitForResponse("**/stats");
+    await page.goto(link.href);
+    const stats = await (await first).json();
+    assert.doesNotMatch(JSON.stringify(stats), /sensitive-name|a{40}/);
+    assert.equal(stats.Rows[0].Seeds, null);
+    assert.equal(stats.Margin, null);
+    await page.waitForSelector("tbody tr");
+    assert.equal(new URL(page.url()).hash, "");
+    assert.equal(await page.isDisabled("#privacy"), true);
+    await page.reload();
+    await page.waitForSelector("tbody tr");
+    assert.match(await page.textContent("tbody"), /Torrent [A-F0-9]+/);
+    await page.click("#share");
+    assert.equal(
+      JSON.parse(await page.textContent("#preview")).below_reserve,
+      null,
+    );
+    await page.route("**/stats", (route) => route.fulfill({ status: 502 }), {
+      times: 1,
+    });
+    // Simulate the scheduled refresh while the modal prevents manual clicks.
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await page.waitForFunction(() =>
+      document.querySelector("#notice").textContent.includes("Refresh failed"),
+    );
+    assert.equal(await page.isVisible("#report"), false);
+    assert.equal(await page.textContent("#preview"), "");
+    assert.equal(await page.isDisabled("#share"), true);
+    await page.click("#refresh");
+    await page.click("#share");
+    assert.ok(await page.textContent("#sample"));
+    await page.click("#close");
+    await page.click("#lock");
+    const denied = page.waitForResponse("**/stats");
+    await page.reload();
+    assert.equal((await denied).status(), 403);
+    await page.waitForFunction(
+      () => document.querySelector("#state").textContent === "Locked",
+    );
+    assert.doesNotMatch(await page.textContent("body"), /Torrent [A-F0-9]{8}/);
+    assert.deepEqual([...new Set(methods)].sort(), [
+      "session-get",
+      "torrent-get",
+    ]);
+  },
+);

@@ -274,6 +274,11 @@ if (location.hash) {
 }
 if (sessionStorage.getItem("session"))
   headers.Authorization = "Bearer " + sessionStorage.getItem("session");
+function invalidateReport() {
+  $("share").disabled = true;
+  $("report").close();
+  for (const id of ["preview", "sample", "result"]) $(id).replaceChildren();
+}
 function lock() {
   locked = true;
   rows = [];
@@ -282,10 +287,10 @@ function lock() {
   delete headers.Authorization;
   $("query").value = "";
   $("state").textContent = "Locked";
-  for (const id of ["cards", "insights", "charts", "period", "preview"])
+  for (const id of ["cards", "insights", "charts", "period"])
     $(id).replaceChildren();
-  $("report").close();
-  for (const id of ["share", "privacy", "lock", "refresh"])
+  invalidateReport();
+  for (const id of ["privacy", "lock", "refresh"])
     $(id).disabled = true;
   table();
   $("notice").textContent = "Reopen the original dashboard link to return.";
@@ -309,7 +314,7 @@ async function load() {
     if (!locked) render(d);
   } catch {
     if (locked) return;
-    $("share").disabled = true;
+    invalidateReport();
     $("notice").textContent =
       "Refresh failed. Check Transmission connectivity and credentials. Previous readings may be stale.";
   } finally {
@@ -415,13 +420,17 @@ function report(d) {
   };
 }
 $("share").onclick = () => {
-  if (!current) return;
+  if (!current || $("share").disabled) return;
+  $("sample").textContent =
+    "Frozen sample from " + new Date(current.Updated).toLocaleString() +
+    ". Reopen this report for the latest reading.";
   $("preview").textContent = JSON.stringify(report(current), null, 2);
   $("result").textContent = "";
   $("report").showModal();
 };
 $("close").onclick = () => $("report").close();
 $("copy").onclick = async () => {
+  if (!$("report").open || $("share").disabled) return;
   try {
     await navigator.clipboard.writeText($("preview").textContent);
     $("result").textContent = "Copied";
@@ -430,6 +439,7 @@ $("copy").onclick = async () => {
   }
 };
 $("download").onclick = () => {
+  if (!$("report").open || $("share").disabled) return;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([$("preview").textContent], { type: "application/json" }),

@@ -1,5 +1,10 @@
 package main
 
+import (
+	"errors"
+	"math"
+)
+
 // Keep observations separate from assumptions about swarm availability.
 // A torrent at 100% of wanted files may still be missing unselected files.
 func (t *transfer) assess() {
@@ -43,7 +48,10 @@ type totals struct {
 	Zero, Critical, Endangered                                 impact
 }
 
-func (d *overview) summarize() {
+func (d *overview) summarize() error {
+	// The UI also sums across bands. Guard the combined totals before
+	// incrementing any of their nonnegative components.
+	var pending, replicas int64
 	d.Summary = totals{}
 	s := &d.Summary
 	for i := range d.Rows {
@@ -60,6 +68,12 @@ func (d *overview) summarize() {
 		}
 		if t.Status == 4 && t.PeersConnected == 0 && (t.Pending == nil || *t.Pending > 0) {
 			s.Disconnected++
+		}
+		if t.Pending != nil {
+			if *t.Pending > math.MaxInt64-pending {
+				return errors.New("pending bytes exceed accounting range")
+			}
+			pending += *t.Pending
 		}
 		if t.Pending == nil {
 			s.Unknown++
@@ -82,7 +96,12 @@ func (d *overview) summarize() {
 		} else if *t.Seeds <= 2 {
 			band = &s.Critical
 		}
+		if t.TotalSize > math.MaxInt64-replicas {
+			return errors.New("replica bytes exceed accounting range")
+		}
+		replicas += t.TotalSize
 		band.Copies++
 		band.Bytes += t.TotalSize
 	}
+	return nil
 }

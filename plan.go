@@ -19,11 +19,12 @@ type snapshot struct {
 	Stats struct {
 		Time time.Time `json:"scrape_time"`
 	} `json:"stats"`
-	Rows []struct {
-		Hash  string   `json:"btih"`
-		Size  *float64 `json:"data_size_gb"`
-		Seeds *int     `json:"live_seeders"`
-	} `json:"rows"`
+	Rows []feedRow `json:"rows"`
+}
+type feedRow struct {
+	Hash  string   `json:"btih"`
+	Size  *float64 `json:"data_size_gb"`
+	Seeds *int     `json:"live_seeders"`
 }
 type item struct {
 	Hash   string `json:"btih"`
