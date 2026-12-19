@@ -13,6 +13,8 @@ import (
 )
 
 const help = `Seedkeeper — choose scarce torrents for Transmission
+  seedkeeper dashboard --demo [--port 8080]
+  seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--port 8080]
   seedkeeper demo
   seedkeeper plan FILE --reserve-gib N [--max-seeders N]
   seedkeeper apply FILE --reserve-gib N [--max-seeders N] [--start]
@@ -56,15 +58,18 @@ func run(args []string) (report, error) {
 	if err != nil {
 		return report{}, err
 	}
-	endpoint := os.Getenv("SEEDKEEPER_RPC")
-	if endpoint == "" {
-		endpoint = "http://127.0.0.1:9091/transmission/rpc"
-	}
-	c, err := connect(endpoint)
+	c, err := connect(endpoint())
 	if err != nil {
 		return report{}, err
 	}
 	return c.execute(rows, int64(reserve)*gib, int(limit), args[0] == "apply", *start)
+}
+func endpoint() string {
+	endpoint := os.Getenv("SEEDKEEPER_RPC")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:9091/transmission/rpc"
+	}
+	return endpoint
 }
 func readJSON(r io.Reader, out any, limit int64) bool {
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
@@ -73,8 +78,15 @@ func readJSON(r io.Reader, out any, limit int64) bool {
 
 func main() {
 	args := os.Args[1:]
-	if (len(args) == 1 || (len(args) == 2 && (args[0] == "plan" || args[0] == "apply"))) && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
+	if (len(args) == 1 || (len(args) == 2 && (args[0] == "dashboard" || args[0] == "plan" || args[0] == "apply"))) && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
 		fmt.Println(help)
+		return
+	}
+	if len(args) > 0 && args[0] == "dashboard" {
+		if err := dashboard(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	p, err := run(args)

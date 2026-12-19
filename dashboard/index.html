@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Seedkeeper · Overview</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div id="source">
+          <strong>Seedkeeper</strong
+          ><span id="mode" class="chip">Read only</span>
+        </div>
+        <div>
+          <small id="state" role="status">Connecting…</small
+          ><button id="refresh">Refresh</button>
+        </div>
+      </header>
+      <h1>Seedbox overview</h1>
+      <div id="notice" role="alert"></div>
+      <section id="cards" aria-label="Summary"></section>
+      <article class="list">
+        <div class="line" id="tablehead">
+          <h2 id="count">Torrents</h2>
+          <div id="controls">
+            <input
+              type="search"
+              id="query"
+              placeholder="Search by name"
+              aria-label="Search torrents"
+            />
+            <select id="filter" aria-label="Filter torrents">
+              <option value="all">All torrents</option>
+              <option value="risk">1–5 seeds</option>
+              <option value="zero">Zero seeds</option>
+              <option>Seeding</option>
+              <option>Downloading</option>
+              <option>Queued</option>
+              <option>Paused</option>
+              <option>Errors</option>
+              <option>Unmatched</option>
+            </select>
+            <select id="sort" aria-label="Sort torrents">
+              <option value="Seeds">Fewest seeds</option>
+              <option value="PercentDone">Most complete</option>
+              <option value="RateUpload">Fastest upload</option>
+              <option value="RateDownload">Fastest download</option>
+              <option value="TotalSize">Largest first</option>
+            </select>
+          </div>
+        </div>
+        <div
+          class="scroll"
+          tabindex="0"
+          role="region"
+          aria-label="Torrent details"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>Torrent</th>
+                <th>Seeds</th>
+                <th>State</th>
+                <th>Complete</th>
+                <th>Size</th>
+                <th>↓ Down</th>
+                <th>↑ Up</th>
+                <th>Uploaded</th>
+              </tr>
+            </thead>
+            <tbody id="body"></tbody>
+          </table>
+        </div>
+      </article>
+      <footer>
+        Read only · Refreshes every 30 seconds while visible · Sizes in binary
+        units · Seed counts are snapshot observations
+      </footer>
+    </main>
+  </body>
+</html>

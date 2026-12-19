@@ -18,6 +18,29 @@ go build -trimpath -o seedkeeper .
 
 The demo runs completely offline. Expect one synthetic selection and 1 GiB remaining. To test a local change, run `go test ./...` and `go vet ./...`.
 
+## Read-only dashboard
+
+![Seedkeeper dashboard showing synthetic disk, transfer and swarm metrics](docs/dashboard.png)
+
+Preview the page using synthetic data without a feed, network connection to Transmission or credentials.
+
+```sh
+./seedkeeper dashboard --demo
+```
+
+For a live view, configure Transmission below, then run the following example with your own reserve and capacity.
+
+```sh
+./seedkeeper dashboard --reserve-gib 100 --capacity-gib 1024 --feed feed.local.json
+```
+
+Open the printed URL in a browser on the same machine. **Keep the live URL private.** Its fragment is a temporary access token. The page removes the fragment and keeps the token in tab session storage. Reopen the original link in a new tab if needed. Stop with Ctrl+C. Use `--port 0` to choose an available loopback port instead of 8080.
+
+- Only the reserve is required for live mode. Free bytes come from Transmission. Supply total capacity in GiB to see estimated used space. Use the actual filesystem or slot limit, which may differ from advertised decimal TB.
+- The optional snapshot adds seed counts, archive totals and estimates for unresolved magnets. If it expires or cannot be loaded, the page continues showing client activity and omits unsupported projections. Zero reported seeds is an observation, not proof of data loss.
+- The page polls every 30 seconds while visible. Responses are cached for 15 seconds. Supply your own feed updates. No history is stored. A negative margin forecasts a reserve shortfall, without changing the queue.
+- Search names, filter by status or scarcity, and sort by progress, rate or size. The demo uses synthetic names. Live views contain private torrent names. Avoid public proxies and shared screenshots.
+
 ## Live prerequisites
 
 - A reachable Transmission daemon exposing legacy HTTP RPC with `torrent-get`, `session-get` and, for writes, `torrent-add`. Keep the download directory on one filesystem and use a single writer.

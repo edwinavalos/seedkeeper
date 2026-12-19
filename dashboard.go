@@ -1,0 +1,253 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed dashboard/index.html dashboard/style.css dashboard/app.js
+var assets embed.FS
+
+type transfer struct {
+	torrent
+	Name                                                                             string
+	Status, RateDownload, RateUpload, TotalSize, UploadedEver, PeersConnected, Error int64
+	PercentDone                                                                      float64
+	Seeds                                                                            *int
+	Estimate                                                                         int64
+}
+type overview struct {
+	Margin                  *int64
+	Rows                    []transfer
+	Free, Capacity, Reserve int64
+	Updated                 time.Time
+	Snapshot                *time.Time
+	Counts                  [4]int
+	Demo                    bool
+}
+type panel struct {
+	mu                sync.Mutex
+	client            *client
+	file              string
+	capacity, reserve int64
+	last              overview
+	token             string
+	failed            time.Time
+}
+
+func (p *panel) data() (out overview, failure error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if time.Since(p.failed) < 10*time.Second {
+		return overview{}, errors.New("RPC temporarily unavailable")
+	}
+	defer func() {
+		if failure != nil {
+			p.failed = time.Now()
+		}
+	}()
+	if time.Since(p.last.Updated) < 15*time.Second {
+		return p.last, nil
+	}
+	d := overview{Capacity: p.capacity, Reserve: p.reserve}
+	if p.client == nil {
+		d = example()
+	} else {
+		var inv struct{ Torrents []transfer }
+		var disk struct {
+			Free *int64 `json:"download-dir-free-space"`
+		}
+		fields := strings.Fields("hashString name status rateDownload rateUpload totalSize leftUntilDone percentDone metadataPercentComplete uploadedEver peersConnected error")
+		if err := p.client.call("torrent-get", map[string]any{"fields": fields}, &inv); err != nil {
+			return d, err
+		}
+		if err := p.client.call("session-get", map[string]any{}, &disk); err != nil {
+			return d, err
+		}
+		if disk.Free == nil || *disk.Free < 0 || inv.Torrents == nil {
+			return d, errors.New("incomplete Transmission data")
+		}
+		d.Free = *disk.Free
+		d.Rows = inv.Torrents
+		var s snapshot
+		if f, e := os.Open(p.file); e == nil {
+			defer f.Close()
+			if readJSON(f, &s, 64<<20) {
+				d.match(s)
+			}
+		}
+	}
+	inv := make([]torrent, len(d.Rows))
+	estimates := make(map[string]item)
+	for i := range d.Rows {
+		t := &d.Rows[i]
+		inv[i] = t.torrent
+		h := strings.ToLower(t.Hash)
+		estimates[h] = item{Bytes: t.Estimate}
+		if strings.Contains(strings.ToLower(t.Name), h) {
+			t.Name = "Unnamed magnet"
+		}
+		t.Hash = ""
+	}
+	// A zero seeder limit budgets existing transfers without choosing any additions.
+	if budget, err := plan(estimates, inv, d.Free, d.Reserve, 0, ""); err == nil {
+		d.Margin = &budget.Remaining
+	}
+	d.Updated = time.Now()
+	p.last = d
+	return d, nil
+}
+func (d *overview) match(s snapshot) {
+	rows, e := catalog(s, time.Now())
+	if e != nil {
+		return
+	}
+	d.Snapshot = &s.Stats.Time
+	for _, r := range rows {
+		switch {
+		case r.Seeds == 0:
+			d.Counts[0]++
+		case r.Seeds <= 2:
+			d.Counts[1]++
+		case r.Seeds <= 5:
+			d.Counts[2]++
+		default:
+			d.Counts[3]++
+		}
+	}
+	for i := range d.Rows {
+		t := &d.Rows[i]
+		if r, ok := rows[strings.ToLower(t.Hash)]; ok {
+			t.Seeds = &r.Seeds
+			t.Estimate = r.Bytes
+		}
+	}
+}
+func example() overview {
+	stamp := time.Now().Add(-2 * time.Hour)
+	d := overview{Free: 620 * gib, Capacity: 1024 * gib, Reserve: 100 * gib, Demo: true, Snapshot: &stamp, Counts: [4]int{83, 129, 274, 612}}
+	names := []string{"Coastal sound recordings", "Public domain maps", "Open star catalogue", "Regional climate records", "Botanical illustrations", "Historic weather logs", "Field recordings", "Mountain surveys", "Lunar atlas", "Photographic plates", "River basin surveys", "Historic newspapers"}
+	for i, name := range names {
+		seeds := []int{0, 1, 1, 2, 3, 4, 5, 7, 8, 10, 11, 19}[i]
+		status := []int64{4, 6, 4, 6, 3, 4, 6, 6, 3, 6, 6, 6}[i]
+		size := int64(20+i*3) * gib
+		left := int64(0)
+		if status == 4 {
+			left = size / 3
+		}
+		if status == 3 {
+			left = size
+		}
+		meta := 1.0
+		t := transfer{Name: name, Seeds: &seeds, Status: status, TotalSize: size, PercentDone: 1 - float64(left)/float64(size)}
+		t.Hash = fmt.Sprintf("%040x", i+1)
+		t.Left = &left
+		t.Meta = &meta
+		if status == 4 {
+			t.RateDownload = 2345678
+		}
+		if status != 3 {
+			t.RateUpload = int64(250000 + i*9800)
+			t.PeersConnected = 3
+			t.UploadedEver = size / 4
+		}
+		d.Rows = append(d.Rows, t)
+	}
+	return d
+}
+func (p *panel) handler(addr string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Host != addr || r.Method != "GET" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+addr {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
+		switch r.URL.Path {
+		case "/stats":
+			if r.Header.Get("X-Panel") != "1" || (p.client != nil && (p.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+p.token)) != 1)) {
+				http.Error(w, "Forbidden", 403)
+				return
+			}
+			d, e := p.data()
+			if e != nil {
+				http.Error(w, "Transmission unavailable", 502)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(d)
+		case "/", "/app.js", "/style.css":
+			name := r.URL.Path
+			if name == "/" {
+				name = "/index.html"
+			}
+			b, _ := assets.ReadFile("dashboard" + name)
+			w.Header().Set("Content-Type", map[string]string{"/index.html": "text/html; charset=utf-8", "/app.js": "application/javascript", "/style.css": "text/css"}[name])
+			w.Write(b)
+		default:
+			http.NotFound(w, r)
+		}
+	}
+}
+func dashboard(args []string) error {
+	fs := flag.NewFlagSet("dashboard", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	demo := fs.Bool("demo", false, "")
+	file := fs.String("feed", "", "")
+	reserve := fs.String("reserve-gib", "", "")
+	capacity := fs.String("capacity-gib", "0", "")
+	port := fs.String("port", "8080", "")
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return errors.New("invalid dashboard arguments, see --help")
+	}
+	n, e := strconv.ParseUint(*port, 10, 16)
+	if e != nil {
+		return errors.New("invalid port")
+	}
+	p := &panel{file: *file}
+	if *demo {
+		if *file != "" || *reserve != "" || *capacity != "0" {
+			return errors.New("demo uses synthetic settings")
+		}
+	} else {
+		a, e1 := strconv.ParseUint(*reserve, 10, 33)
+		b, e2 := strconv.ParseUint(*capacity, 10, 33)
+		if e1 != nil || e2 != nil {
+			return errors.New("provide --reserve-gib and optional --capacity-gib in whole GiB")
+		}
+		p.token = rand.Text()
+		p.reserve = int64(a) * gib
+		p.capacity = int64(b) * gib
+		var err error
+		p.client, err = connect(endpoint())
+		if err != nil {
+			return err
+		}
+	}
+	l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", n))
+	if err != nil {
+		return err
+	}
+	addr := l.Addr().String()
+	link := "http://" + addr + "/"
+	if p.token != "" {
+		link += "#" + p.token
+	}
+	fmt.Println(link)
+	return (&http.Server{Handler: p.handler(addr), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 90 * time.Second}).Serve(l)
+}

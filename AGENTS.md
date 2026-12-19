@@ -76,6 +76,13 @@ On handled errors expect exit 1 and one JSON object on stderr. Help exits 0 with
 - `write_state: "unknown"` means apply stopped during an add. Inspect the attempted array for confirmed outcomes and the final uncertain hash. Check actual inventory before planning again. Never blindly retry an apply.
 - If interrupted or output is missing, assume an apply may have partially succeeded. No automatic rollback occurs. Preserve existing torrents.
 
+## Read-only dashboard workflow
+
+1. Build as above. Use `./seedkeeper dashboard --demo --port 0` for synthetic UI checks. This starts a loopback HTTP server and prints its URL. It makes no RPC calls.
+2. For live monitoring use `./seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--port N]` with the same RPC environment as plan. Replace placeholders and omit brackets. Reserve and capacity are whole GiB. Supply a current local feed for swarm data. The command never adds or resumes torrents.
+3. Unlike plan, dashboard is long-running and prints a URL instead of JSON. The live fragment is a credential. Keep stdout in a private terminal, never paste the link into logs, issues or chat, and never expose the port publicly. Use a trusted local browser with session storage. Stop with Ctrl+C and close the tab when done.
+4. Confirm the timestamp, unmatched count, reserve margin and units. If projected capacity is unavailable check snapshot age, pending magnet coverage and inventory fields. Use plan for machine-readable selection. The dashboard endpoint is internal and its schema may change.
+
 ## Development checks
 
 Run `gofmt -w *.go`, `go vet ./...` and `go test -race ./...` on a race-detector capable host. Tests use synthetic local HTTP servers. Keep real endpoints and feeds out of tests and Git. Exercise both offline demo and CLI error output. Never run live apply as a development test.

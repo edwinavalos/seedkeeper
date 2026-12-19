@@ -26,3 +26,12 @@ jobs:
           if ./seedkeeper plan missing.json --reserve-gib 1 >out 2>err; then exit 1; fi
           test ! -s out
           jq -e '.error and .write_state == "none"' err
+      - name: Check dashboard demo
+        run: |
+          ./seedkeeper dashboard --demo --port 0 > dashboard-url &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for i in {1..50}; do test -s dashboard-url && break; sleep 0.1; done
+          url=$(cat dashboard-url)
+          curl -fsS "${url}stats" -H 'X-Panel: 1' | jq -e '.Demo and (.Rows | length == 12) and .Margin > 0'
+          curl -fsS "${url}app.js" | node --check
