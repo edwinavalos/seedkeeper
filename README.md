@@ -6,15 +6,15 @@ Seedkeeper helps a preservation volunteer decide which scarce torrents fit on a 
 
 ## Dashboard preview
 
-The desktop overview shows projected disk space, active transfers and swarm health. All three screenshots use synthetic demo data.
+Review torrents that need attention, measure full copies in low-seed swarms, and track storage and replication over time. All three screenshots use synthetic demo data.
 
-![Seedkeeper desktop overview with disk forecast, transfer rates, seed counts and torrent progress](docs/dashboard.png)
+![Seedkeeper desktop overview with preservation impact, attention filters, storage forecast and trend charts](docs/dashboard.png)
 
 ### Mobile
 
 <p>
-  <img src="docs/mobile-overview.png" width="300" alt="Mobile overview showing disk space, Transmission activity and swarm health">
-  <img src="docs/mobile-torrents.png" width="300" alt="Mobile torrent details filtered to one through five reported seeds, sorted by fewest seeds">
+  <img src="docs/mobile-overview.png" width="300" alt="Mobile attention filters, low-seed copies and storage forecast">
+  <img src="docs/mobile-torrents.png" width="300" alt="Mobile torrent details with client errors, disconnected peers and missing metadata">
 </p>
 
 ## First minute
@@ -49,8 +49,27 @@ Open the printed URL in a browser on the same machine. **Keep the live URL priva
 
 - Only the reserve is required for live mode. Free bytes come from Transmission. Supply total capacity in GiB to see estimated used space. Use the actual filesystem or slot limit, which may differ from advertised decimal TB.
 - The optional snapshot adds seed counts, archive totals and estimates for unresolved magnets. If it expires or cannot be loaded, the page continues showing client activity and omits unsupported projections. Zero reported seeds is an observation, not proof of data loss.
-- The page polls every 30 seconds while visible. Responses are cached for 15 seconds. Supply your own feed updates. No history is stored. A negative margin forecasts a reserve shortfall, without changing the queue.
+- The page polls every 30 seconds while visible. Responses are cached for 15 seconds. Supply your own feed updates. Trend history stays in memory by default. A negative margin forecasts a reserve shortfall, without changing the queue.
 - Search names, filter by status or scarcity, and sort by progress, rate or size. The demo uses synthetic names. Live views contain private torrent names. Avoid public proxies and shared screenshots.
+
+### Reading the dashboard
+
+| Feature | How to use it |
+| --- | --- |
+| Needs attention | Click Review to see affected torrents once, or filter by issue. Errors, unknown sizes, disconnected downloads, missing metadata and scarce torrents without a full seed can overlap. Zero peers describes the current sample. |
+| Preservation impact | Inspect local full copies with 0, 1–2 or 3–5 reported seeds. Only error-free, actively seeding transfers with complete metadata, zero remaining bytes and verified bytes covering the entire torrent count. These figures cannot establish uniqueness or causation. |
+| Storage forecast | Compare known remaining bytes and pending magnet estimates with the reserve. Click Largest pending to see what is consuming the budget. Unknown sizes suppress the margin. |
+| Trends | Switch between 24 hours and 7 days. Each chart uses its own scale. The four series track free bytes, reserve margin, local full seeds with 0–5 reported seeds and snapshot entries with 1–5 seeds. A missing feed leaves gaps. |
+| Privacy | Hide names clears the search and displays aliases. For stronger protection launch with `--private` so the browser never receives real names. Lock clears the tab and its session token. Anyone holding the original URL can reopen it until you stop the server. |
+| Share report | Preview, copy or download a JSON summary. It includes counts, rounded GiB, snapshot age and reserve warnings. It excludes names, hashes, endpoints, history and credentials. Review the numbers before sharing. |
+
+### Keep trend history across restarts
+
+```sh
+./seedkeeper dashboard --reserve-gib 100 --feed feed.local.json --private --history-dir ./trends.local
+```
+
+While the live dashboard process runs it samples Transmission every 15 minutes, including when the tab is closed. It keeps up to seven days of aggregate readings. The optional history directory stores a single file named `seedkeeper-trends-v1.json`. Use a dedicated private directory for each client and reserve configuration, with one writer. The file contains timestamps and metrics. Remove it with the dashboard stopped to reset history. Demo mode uses synthetic history and never writes this file.
 
 ## Live prerequisites
 

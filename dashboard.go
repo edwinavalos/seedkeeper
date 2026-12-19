@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
@@ -22,14 +24,23 @@ import (
 var assets embed.FS
 
 type transfer struct {
+	Alias string
 	torrent
 	Name                                                                             string
 	Status, RateDownload, RateUpload, TotalSize, UploadedEver, PeersConnected, Error int64
 	PercentDone                                                                      float64
+	HaveValid                                                                        int64
+	Issues                                                                           []string
+	Replica                                                                          bool
+	Pending                                                                          *int64
 	Seeds                                                                            *int
 	Estimate                                                                         int64
 }
 type overview struct {
+	Private                 bool
+	History                 []point
+	SaveFailed              bool
+	Summary                 totals
 	Margin                  *int64
 	Rows                    []transfer
 	Free, Capacity, Reserve int64
@@ -39,6 +50,11 @@ type overview struct {
 	Demo                    bool
 }
 type panel struct {
+	private           bool
+	aliasKey          string
+	points            []point
+	path              string
+	saveFailed        bool
 	mu                sync.Mutex
 	client            *client
 	file              string
@@ -70,7 +86,7 @@ func (p *panel) data() (out overview, failure error) {
 		var disk struct {
 			Free *int64 `json:"download-dir-free-space"`
 		}
-		fields := strings.Fields("hashString name status rateDownload rateUpload totalSize leftUntilDone percentDone metadataPercentComplete uploadedEver peersConnected error")
+		fields := strings.Fields("hashString name status rateDownload rateUpload totalSize haveValid leftUntilDone percentDone metadataPercentComplete uploadedEver peersConnected error")
 		if err := p.client.call("torrent-get", map[string]any{"fields": fields}, &inv); err != nil {
 			return d, err
 		}
@@ -90,6 +106,10 @@ func (p *panel) data() (out overview, failure error) {
 			}
 		}
 	}
+	d.Private = p.private
+	if p.aliasKey == "" {
+		p.aliasKey = rand.Text()
+	}
 	inv := make([]torrent, len(d.Rows))
 	estimates := make(map[string]item)
 	for i := range d.Rows {
@@ -100,6 +120,12 @@ func (p *panel) data() (out overview, failure error) {
 		if strings.Contains(strings.ToLower(t.Name), h) {
 			t.Name = "Unnamed magnet"
 		}
+		mac := hmac.New(sha256.New, []byte(p.aliasKey))
+		mac.Write([]byte(h))
+		t.Alias = fmt.Sprintf("Torrent %X", mac.Sum(nil)[:4])
+		if p.private {
+			t.Name = t.Alias
+		}
 		t.Hash = ""
 	}
 	// A zero seeder limit budgets existing transfers without choosing any additions.
@@ -107,6 +133,8 @@ func (p *panel) data() (out overview, failure error) {
 		d.Margin = &budget.Remaining
 	}
 	d.Updated = time.Now()
+	d.summarize()
+	p.record(&d)
 	p.last = d
 	return d, nil
 }
@@ -154,12 +182,26 @@ func example() overview {
 		meta := 1.0
 		t := transfer{Name: name, Seeds: &seeds, Status: status, TotalSize: size, PercentDone: 1 - float64(left)/float64(size)}
 		t.Hash = fmt.Sprintf("%040x", i+1)
+		t.HaveValid = size - left
+		if i == 0 {
+			t.PeersConnected = 0
+		}
+		if i == 4 {
+			meta = 0
+			t.Estimate = size
+			t.TotalSize = 0
+			t.HaveValid = 0
+			left = 0
+		}
+		if i == 8 {
+			t.Error = 3
+		}
 		t.Left = &left
 		t.Meta = &meta
 		if status == 4 {
 			t.RateDownload = 2345678
 		}
-		if status != 3 {
+		if status != 3 && i != 0 {
 			t.RateUpload = int64(250000 + i*9800)
 			t.PeersConnected = 3
 			t.UploadedEver = size / 4
@@ -207,6 +249,8 @@ func (p *panel) handler(addr string) http.HandlerFunc {
 func dashboard(args []string) error {
 	fs := flag.NewFlagSet("dashboard", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	private := fs.Bool("private", false, "")
+	dir := fs.String("history-dir", "", "")
 	demo := fs.Bool("demo", false, "")
 	file := fs.String("feed", "", "")
 	reserve := fs.String("reserve-gib", "", "")
@@ -219,9 +263,9 @@ func dashboard(args []string) error {
 	if e != nil {
 		return errors.New("invalid port")
 	}
-	p := &panel{file: *file}
+	p := &panel{file: *file, private: *private}
 	if *demo {
-		if *file != "" || *reserve != "" || *capacity != "0" {
+		if *dir != "" || *file != "" || *reserve != "" || *capacity != "0" {
 			return errors.New("demo uses synthetic settings")
 		}
 	} else {
@@ -229,6 +273,9 @@ func dashboard(args []string) error {
 		b, e2 := strconv.ParseUint(*capacity, 10, 33)
 		if e1 != nil || e2 != nil {
 			return errors.New("provide --reserve-gib and optional --capacity-gib in whole GiB")
+		}
+		if err := p.openHistory(*dir); err != nil {
+			return err
 		}
 		p.token = rand.Text()
 		p.reserve = int64(a) * gib
@@ -242,6 +289,22 @@ func dashboard(args []string) error {
 	l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", n))
 	if err != nil {
 		return err
+	}
+	if p.client != nil {
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				_, _ = p.data()
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
 	}
 	addr := l.Addr().String()
 	link := "http://" + addr + "/"

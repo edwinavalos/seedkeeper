@@ -79,9 +79,13 @@ On handled errors expect exit 1 and one JSON object on stderr. Help exits 0 with
 ## Read-only dashboard workflow
 
 1. Build as above. Use `./seedkeeper dashboard --demo --port 0` for synthetic UI checks. This starts a loopback HTTP server and prints its URL. It makes no RPC calls.
-2. For live monitoring use `./seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--port N]` with the same RPC environment as plan. Replace placeholders and omit brackets. Reserve and capacity are whole GiB. Supply a current local feed for swarm data. The command never adds or resumes torrents.
+2. For live monitoring use `./seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--private] [--history-dir DIR] [--port N]` with the same RPC environment as plan. Replace placeholders and omit brackets. Reserve and capacity are whole GiB. Supply a current local feed for swarm data. The command never adds or resumes torrents.
 3. Unlike plan, dashboard is long-running and prints a URL instead of JSON. The live fragment is a credential. Keep stdout in a private terminal, never paste the link into logs, issues or chat, and never expose the port publicly. Use a trusted local browser with session storage. Stop with Ctrl+C and close the tab when done.
 4. Confirm the timestamp, unmatched count, reserve margin and units. If projected capacity is unavailable check snapshot age, pending magnet coverage and inventory fields. Use plan for machine-readable selection. The dashboard endpoint is internal and its schema may change.
+
+5. Prefer `--private` for screen sharing and agent observation. Hide names affects presentation only. Lock clears this tab. Stop the process to revoke the original URL. The live process collects aggregate readings every 15 minutes even without a visible page. Use a dedicated history directory only when persistence is desired.
+6. Treat attention counts as overlapping observations. Check metadata coverage and peer connectivity before inferring a stalled download. Report full, verified low-seed copies separately from queued transfers. Never claim the only surviving copy from a snapshot.
+7. For handoff, use Share report and review the preview before copying. JSON version 1 contains whole GiB estimates. A null margin means unknown. Use the boolean `below_reserve` for shortfalls smaller than the rounding unit. Missing snapshot counts are null. Keep the report local unless sharing is authorized.
 
 ## Development checks
 

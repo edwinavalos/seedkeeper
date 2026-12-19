@@ -8,3 +8,6 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 .venv/
+
+/trends.local/
+seedkeeper-trends-v1.json

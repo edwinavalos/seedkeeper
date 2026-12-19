@@ -377,3 +377,151 @@ h2 {
     font-size: 11px;
   }
 }
+#insights article {
+  background: #fff;
+  color: #193931;
+}
+#insights article p {
+  color: #536c63;
+}
+.line h2 {
+  margin: 0;
+}
+article .line + .line,
+.actions {
+  margin-top: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.actions button {
+  font-size: 12px;
+  min-height: 32px;
+  background: #f4f7f4;
+}
+.attention .actions button {
+  background: #fff6e7;
+  border-color: #efd6ab;
+  color: #784113;
+}
+#insights .line {
+  margin-bottom: 10px;
+}
+#insights .line button {
+  font-weight: 600;
+  color: #14654d;
+}
+#cards article:first-child button {
+  background: #24584d;
+  color: #fff;
+  border-color: #46786c;
+}
+#cards article:first-child b {
+  font-size: 21px;
+}
+#cards article:first-child .metrics b {
+  font-size: 17px;
+}
+#cards article:first-child .warn {
+  color: #ffcd8a;
+}
+#cards article:first-child .metrics {
+  border-top: 1px solid #37675c;
+  padding-top: 12px;
+}
+.actions button:hover,
+button[data-show]:focus {
+  outline: 2px solid #7eac9e;
+}
+td small {
+  line-height: 1.4;
+  margin-top: 4px;
+}
+@media (max-width: 520px) {
+  #cards article:first-child .metrics b {
+    font-size: 14px;
+  }
+  .metrics small {
+    font-size: 11px;
+  }
+}
+#charts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+  margin-top: 12px;
+}
+#charts b {
+  display: block;
+  font-size: 21px;
+  margin-top: 5px;
+}
+#charts svg {
+  display: block;
+  width: 100%;
+  background: linear-gradient(#fff, #f2f9f4);
+  margin: 6px 0;
+}
+#charts path {
+  fill: none;
+  stroke: #17765d;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#period {
+  border-top: 1px solid #e5e9e1;
+  padding-top: 10px;
+}
+@media (max-width: 760px) {
+  #charts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #charts b {
+    font-size: 18px;
+  }
+}
+#tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#tools button[aria-pressed="true"],
+#share,
+#copy {
+  color: white;
+  background: #165443;
+}
+button:disabled {
+  opacity: 0.64;
+  cursor: default;
+}
+dialog {
+  border: none;
+  border-radius: 16px;
+  padding: 22px;
+  color: inherit;
+  max-width: min(92vw, 490px);
+  box-sizing: border-box;
+}
+dialog::backdrop {
+  background: #082d2788;
+}
+pre {
+  font-size: 13px;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f1f6ee;
+  max-height: 45vh;
+}
+@media (max-width: 760px) {
+  #tools {
+    margin-bottom: 12px;
+  }
+  h1 {
+    margin-bottom: 5px;
+  }
+}

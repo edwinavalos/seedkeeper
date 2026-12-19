@@ -60,21 +60,33 @@ func catalog(s snapshot, now time.Time) (map[string]item, error) {
 	return rows, nil
 }
 
+// pendingBytes is shared by the planner and dashboard. An unresolved magnet
+// needs a usable snapshot estimate even when the client reports zero left.
+func pendingBytes(t torrent, estimate int64) (int64, error) {
+	if t.Meta == nil || *t.Meta < 0 || *t.Meta > 1 || t.Left == nil || *t.Left < 0 {
+		return 0, errors.New("invalid Transmission inventory")
+	}
+	if *t.Meta == 1 {
+		return *t.Left, nil
+	}
+	if estimate <= 0 {
+		return 0, errors.New("pending magnet has no usable snapshot size")
+	}
+	return max(*t.Left, estimate), nil
+}
+
 func plan(rows map[string]item, inv []torrent, free, reserve int64, limit int, salt string) (report, error) {
 	p := report{Selected: []item{}, Remaining: free - reserve}
 	seen := map[string]bool{}
 	for _, t := range inv {
 		h := strings.ToLower(t.Hash)
-		if !hashPattern.MatchString(h) || seen[h] || t.Meta == nil || *t.Meta < 0 || *t.Meta > 1 || t.Left == nil || *t.Left < 0 {
+		if !hashPattern.MatchString(h) || seen[h] {
 			return report{}, errors.New("invalid Transmission inventory")
 		}
 		seen[h] = true
-		cost := *t.Left
-		if *t.Meta < 1 {
-			cost = max(cost, rows[h].Bytes)
-			if rows[h].Bytes == 0 {
-				return report{}, errors.New("pending magnet has no usable snapshot size")
-			}
+		cost, err := pendingBytes(t, rows[h].Bytes)
+		if err != nil {
+			return report{}, err
 		}
 		if p.Remaining < math.MinInt64+cost {
 			return report{}, errors.New("inventory exceeds accounting range")

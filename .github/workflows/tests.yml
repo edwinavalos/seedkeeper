@@ -33,5 +33,5 @@ jobs:
           trap 'kill "$pid"' EXIT
           for i in {1..50}; do test -s dashboard-url && break; sleep 0.1; done
           url=$(cat dashboard-url)
-          curl -fsS "${url}stats" -H 'X-Panel: 1' | jq -e '.Demo and (.Rows | length == 12) and .Margin > 0'
+          curl -fsS "${url}stats" -H 'X-Panel: 1' | jq -e '.Demo and (.Rows | length == 12) and .Margin > 0 and .Summary.Attention == 5 and (.History | length == 97)'
           curl -fsS "${url}app.js" | node --check

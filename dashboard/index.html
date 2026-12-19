@@ -19,21 +19,67 @@
           ><button id="refresh">Refresh</button>
         </div>
       </header>
-      <h1>Seedbox overview</h1>
+      <div class="line">
+        <h1>Seedbox overview</h1>
+        <div id="tools">
+          <button id="privacy" aria-pressed="false">Hide names</button>
+          <button id="share" disabled>Share report</button>
+          <button id="lock">Lock</button>
+        </div>
+      </div>
+      <dialog id="report" aria-labelledby="reporttitle">
+        <div class="line">
+          <h2 id="reporttitle">Share aggregate report</h2>
+          <button id="close">Close</button>
+        </div>
+        <p>
+          Review before sharing. Counts, approximate sizes and snapshot age are
+          included. Names, addresses, identifiers and credentials are omitted.
+        </p>
+        <pre id="preview" tabindex="0"></pre>
+        <div class="line">
+          <button id="copy">Copy JSON</button
+          ><button id="download">Download JSON</button
+          ><small role="status" id="result"></small>
+        </div>
+      </dialog>
       <div id="notice" role="alert"></div>
+      <section id="insights" aria-label="Preservation"></section>
       <section id="cards" aria-label="Summary"></section>
+      <article id="history">
+        <div class="line">
+          <h2>Trends</h2>
+          <select id="range" aria-label="Trend window">
+            <option value="24">Last 24 hours</option>
+            <option value="168">Last 7 days</option>
+          </select>
+        </div>
+        <div id="charts"></div>
+        <p id="period"></p>
+      </article>
       <article class="list">
         <div class="line" id="tablehead">
           <h2 id="count">Torrents</h2>
           <div id="controls">
             <input
               type="search"
+              autocomplete="off"
               id="query"
               placeholder="Search by name"
               aria-label="Search torrents"
             />
             <select id="filter" aria-label="Filter torrents">
               <option value="all">All torrents</option>
+              <option value="attention">Needs attention</option>
+              <option value="missing">Missing metadata</option>
+              <option value="unknown">Unknown size</option>
+              <option value="disconnected">No connected peers</option>
+              <option value="scarce">Scarce without full seed</option>
+              <option value="replicas">Full seeds · 0–5</option>
+              <option value="protectedZero">Full seeds · zero</option>
+              <option value="protectedCritical">Full seeds · 1–2</option>
+              <option value="protectedEndangered">Full seeds · 3–5</option>
+              <option value="pending">Remaining downloads</option>
               <option value="risk">1–5 seeds</option>
               <option value="zero">Zero seeds</option>
               <option>Seeding</option>
@@ -44,7 +90,9 @@
               <option>Unmatched</option>
             </select>
             <select id="sort" aria-label="Sort torrents">
-              <option value="Seeds">Fewest seeds</option>
+              <option value="Priority">Attention first</option>
+              <option value="Pending">Most remaining</option>
+              <option value="Seeds" selected>Fewest seeds</option>
               <option value="PercentDone">Most complete</option>
               <option value="RateUpload">Fastest upload</option>
               <option value="RateDownload">Fastest download</option>

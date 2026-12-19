@@ -13,8 +13,8 @@ import (
 )
 
 const help = `Seedkeeper — choose scarce torrents for Transmission
-  seedkeeper dashboard --demo [--port 8080]
-  seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--port 8080]
+  seedkeeper dashboard --demo [--private] [--port 8080]
+  seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--history-dir DIR] [--private] [--port 8080]
   seedkeeper demo
   seedkeeper plan FILE --reserve-gib N [--max-seeders N]
   seedkeeper apply FILE --reserve-gib N [--max-seeders N] [--start]
