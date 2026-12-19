@@ -4,6 +4,19 @@ Seedkeeper helps a preservation volunteer decide which scarce torrents fit on a 
 
 **Agents start with [AGENTS.md](AGENTS.md)** for the operating procedure, JSON contract and recovery steps.
 
+## Dashboard preview
+
+The desktop overview shows projected disk space, active transfers and swarm health. All three screenshots use synthetic demo data.
+
+![Seedkeeper desktop overview with disk forecast, transfer rates, seed counts and torrent progress](docs/dashboard.png)
+
+### Mobile
+
+<p>
+  <img src="docs/mobile-overview.png" width="300" alt="Mobile overview showing disk space, Transmission activity and swarm health">
+  <img src="docs/mobile-torrents.png" width="300" alt="Mobile torrent details filtered to one through five reported seeds, sorted by fewest seeds">
+</p>
+
 ## First minute
 
 Build from a checkout with Go 1.25+ and Git. The resulting binary has no third-party Go dependencies and needs no Go installation on the machine running it.
@@ -19,8 +32,6 @@ go build -trimpath -o seedkeeper .
 The demo runs completely offline. Expect one synthetic selection and 1 GiB remaining. To test a local change, run `go test ./...` and `go vet ./...`.
 
 ## Read-only dashboard
-
-![Seedkeeper dashboard showing synthetic disk, transfer and swarm metrics](docs/dashboard.png)
 
 Preview the page using synthetic data without a feed, network connection to Transmission or credentials.
 
