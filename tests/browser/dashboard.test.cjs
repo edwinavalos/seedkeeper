@@ -226,3 +226,59 @@ test(
     ]);
   },
 );
+
+test(
+  "fleet overview, drilldown, switching and browser back",
+  { timeout: 90000 },
+  async (t) => {
+    const server = spawn(path.resolve(__dirname, "../../seedkeeper"), [
+      "dashboard",
+      "--demo-fleet",
+      "--port",
+      "0",
+    ]);
+    t.after(() => server.kill());
+    const [line] = await once(server.stdout, "data");
+    const browser = await chromium.launch({
+      channel: "chrome",
+      headless: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+    });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto(line.toString().trim());
+    await page.waitForSelector(".box");
+    assert.equal(await page.locator(".box").count(), 3);
+    assert.match(await page.textContent("#fleet"), /12 of 12 matched/);
+    assert.match(await page.textContent("#state"), /Oldest sample/);
+    assert.match(await page.textContent("#fleet"), /28 entries/);
+    assert.equal(await page.locator("tbody tr").count(), 0);
+    await page.getByRole("button", { name: "Open cedar" }).click();
+    await page.waitForSelector("tbody td[data-label]");
+    assert.equal(await page.locator("tbody tr").count(), 12);
+    await page.fill("#query", "maps");
+    await page.selectOption("#switch", "1");
+    await page.waitForSelector("tbody td[data-label]");
+    assert.equal(await page.inputValue("#query"), "");
+    assert.equal(await page.locator("tbody tr").count(), 8);
+    assert.equal(await page.textContent("#heading"), "harbor");
+    await page.goBack();
+    await page.waitForSelector("tbody td[data-label]");
+    assert.equal(await page.textContent("#heading"), "cedar");
+    await page.click("#back");
+    await page.waitForSelector(".box");
+    assert.doesNotMatch(await page.textContent("body"), /Public domain maps/);
+    await page.setViewportSize({ width: 360, height: 820 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      360,
+    );
+    await page.click("#lock");
+    assert.doesNotMatch(await page.textContent("body"), /cedar/);
+    assert.deepEqual(errors, []);
+  },
+);

@@ -86,6 +86,12 @@ For plan and apply, on handled errors expect exit 1 and one JSON object on stder
 6. Treat attention counts as overlapping observations. Check metadata coverage and peer connectivity before inferring a stalled download. Report full, verified low-seed copies separately from queued transfers. Never claim the only surviving copy from a snapshot.
 7. For handoff, use Share report and check the sample time before copying. The preview is frozen. Reopen it for a newer measurement. A failed refresh invalidates an open preview. JSON version 1 contains whole GiB estimates. A null margin means unknown. Use the boolean `below_reserve` for shortfalls smaller than the rounding unit. Missing snapshot counts are null. Keep the report local unless sharing is authorized.
 
+## Fleet workflow
+
+Preview with `./seedkeeper dashboard --demo-fleet --port 0`. Follow the [fleet configuration](README.md#multiple-seedboxes) for real connections. Use one approved endpoint per ID and secrets from its own uppercase environment prefix. Run `dashboard --fleet fleet.local.json --private` with an optional shared feed and history directory. Distinguish unique hashes from total local copies. Check unavailable boxes and per-box reserve warnings before reporting coverage. Select a box to inspect its own queue, history and reports.
+
+For plan or apply use `FILE --fleet fleet.local.json --box ID` after the verb. Select only a user-authorized ID. The box's configured reserve replaces the single-box reserve flag. Never infer authority for a fleet-wide apply from dashboard access. There is no cross-box write or shared disk budget.
+
 ## Development checks
 
 Run `gofmt -w *.go`, `go vet ./...` and `go test -race ./...` on a race-detector capable host. Tests use synthetic local HTTP servers. Keep real endpoints and feeds out of tests and Git. Exercise both offline demo and CLI error output. Never run live apply as a development test.

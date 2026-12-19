@@ -525,3 +525,60 @@ pre {
     margin-bottom: 5px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+#boxes {
+  margin: 0 0 16px;
+}
+.boxgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+  gap: 16px;
+  margin: 18px 0;
+}
+.boxgrid .box {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  color: #193931;
+}
+.boxgrid .box p,
+.boxgrid .box small {
+  color: #536c63;
+}
+.boxgrid .box .warn {
+  color: #a54422;
+}
+.box .line {
+  margin-bottom: 22px;
+  overflow-wrap: anywhere;
+}
+.box .grid {
+  padding: 13px 0;
+  border-block: 1px solid #e3ebe5;
+}
+.box .grid b {
+  font-size: 20px;
+}
+.box button {
+  background: #e8f3ec;
+  color: #145644;
+  font-weight: 600;
+  margin-top: auto;
+}
+.box button:hover {
+  background: #cff0db;
+}
+.box p:last-of-type {
+  margin-bottom: 20px;
+}
+#fleet .grid b {
+  font-size: clamp(16px, 2vw, 23px);
+}
+#fleet article:first-child .grid {
+  margin-block: 21px;
+}
+#heading {
+  overflow-wrap: anywhere;
+}

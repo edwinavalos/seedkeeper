@@ -46,6 +46,7 @@ type transfer struct {
 	Estimate                                                                         int64
 }
 type overview struct {
+	identities              []string
 	Private                 bool
 	History                 []point
 	SaveFailed              bool
@@ -59,6 +60,11 @@ type overview struct {
 	Demo                    bool
 }
 type panel struct {
+	shared            *sharedFeed
+	boxes             []box
+	flightMu          sync.Mutex
+	flight            *fleetRead
+	demoVariant       int
 	ctx               context.Context
 	private           bool
 	aliasKey          string
@@ -91,6 +97,19 @@ func (p *panel) data() (out overview, failure error) {
 	d := overview{Capacity: p.capacity, Reserve: p.reserve}
 	if p.client == nil {
 		d = example()
+		switch p.demoVariant {
+		case 1:
+			d.Free = 210 * gib
+			d.Capacity = 512 * gib
+			d.Reserve = 60 * gib
+			d.Rows = d.Rows[2:10]
+		case 2:
+			d.Free = 85 * gib
+			d.Capacity = 768 * gib
+			d.Reserve = 50 * gib
+			d.Rows = d.Rows[4:]
+		}
+
 	} else {
 		ctx := p.ctx
 		if ctx == nil {
@@ -115,11 +134,13 @@ func (p *panel) data() (out overview, failure error) {
 		for i, r := range inv.Torrents {
 			d.Rows[i] = transfer{torrent: r.torrent, Name: r.Name, Status: r.Status, RateDownload: r.RateDownload, RateUpload: r.RateUpload, TotalSize: r.TotalSize, HaveValid: r.HaveValid, UploadedEver: r.UploadedEver, PeersConnected: r.PeersConnected, Error: r.Error, PercentDone: r.PercentDone}
 		}
-		var s snapshot
-		if f, e := openFeed(p.file); e == nil {
-			defer f.Close()
-			if readJSON(f, &s, 64<<20) {
-				d.match(s)
+		if p.file != "" {
+			cache := p.shared
+			if cache == nil {
+				cache = &sharedFeed{}
+			}
+			if rows, stamp := cache.load(p.file); rows != nil {
+				d.matchRows(rows, stamp)
 			}
 		}
 	}
@@ -133,6 +154,7 @@ func (p *panel) data() (out overview, failure error) {
 		t := &d.Rows[i]
 		inv[i] = t.torrent
 		h := strings.ToLower(t.Hash)
+		d.identities = append(d.identities, h)
 		estimates[h] = item{Bytes: t.Estimate}
 		if strings.Contains(strings.ToLower(t.Name), h) {
 			t.Name = "Unnamed magnet"
@@ -162,7 +184,10 @@ func (d *overview) match(s snapshot) {
 	if e != nil {
 		return
 	}
-	d.Snapshot = &s.Stats.Time
+	d.matchRows(rows, s.Stats.Time)
+}
+func (d *overview) matchRows(rows map[string]item, stamp time.Time) {
+	d.Snapshot = &stamp
 	for _, r := range rows {
 		switch {
 		case r.Seeds == 0:
@@ -241,11 +266,22 @@ func (p *panel) handler(addr string) http.HandlerFunc {
 		}
 		switch r.URL.Path {
 		case "/stats":
-			if r.Header.Get("X-Panel") != "1" || (p.client != nil && (p.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+p.token)) != 1)) {
+			if r.Header.Get("X-Panel") != "1" || ((p.client != nil || p.token != "") && (p.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+p.token)) != 1)) {
 				http.Error(w, "Forbidden", 403)
 				return
 			}
-			d, e := p.data()
+			index := r.URL.Query().Get("box")
+			if len(p.boxes) > 0 && index == "" {
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(p.fleetStats(r.Context()))
+				return
+			}
+			target, err := p.detail(index)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			d, e := target.data()
 			if e != nil {
 				http.Error(w, "Transmission unavailable", 502)
 				return
@@ -270,6 +306,8 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 	fs.SetOutput(io.Discard)
 	private := fs.Bool("private", false, "")
 	dir := fs.String("history-dir", "", "")
+	fleet := fs.String("fleet", "", "")
+	demoFleet := fs.Bool("demo-fleet", false, "")
 	demo := fs.Bool("demo", false, "")
 	file := fs.String("feed", "", "")
 	reserve := fs.String("reserve-gib", "", "")
@@ -283,7 +321,18 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 		return errors.New("invalid port")
 	}
 	p := &panel{file: *file, private: *private}
-	if *demo {
+	if *demoFleet || fs.Lookup("fleet").Value.(*singleValue).seen {
+		if *demo || *reserve != "" || *capacity != "0" || (*demoFleet && (*fleet != "" || *file != "" || *dir != "")) {
+			return errors.New("fleet uses per-box settings; do not combine modes")
+		}
+		if *demoFleet {
+			for i, id := range []string{"cedar", "harbor", "summit"} {
+				p.boxes = append(p.boxes, box{id, &panel{private: *private, demoVariant: i}})
+			}
+		} else if err := p.setupFleet(*fleet, *dir); err != nil {
+			return err
+		}
+	} else if *demo {
 		if *dir != "" || *file != "" || *reserve != "" || *capacity != "0" {
 			return errors.New("demo uses synthetic settings")
 		}
@@ -318,17 +367,25 @@ func dashboard(ctx context.Context, args []string, stdout io.Writer) error {
 	if _, err := fmt.Fprintln(stdout, link); err != nil {
 		return err
 	}
-	if p.client != nil {
-		workerCtx, cancel := context.WithCancel(ctx)
-		p.ctx = workerCtx
-		done := make(chan struct{})
-		defer func() { cancel(); <-done }()
+	workers := p.boxes
+	if len(workers) == 0 {
+		workers = []box{{panel: p}}
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() { cancel(); wg.Wait() }()
+	for _, b := range workers {
+		if b.panel.client == nil {
+			continue
+		}
+		b.panel.ctx = workerCtx
+		wg.Add(1)
 		go func() {
-			defer close(done)
+			defer wg.Done()
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for workerCtx.Err() == nil {
-				_, _ = p.data()
+				_, _ = b.panel.data()
 				select {
 				case <-workerCtx.Done():
 					return

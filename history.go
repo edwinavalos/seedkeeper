@@ -88,7 +88,7 @@ func (p *panel) record(d *overview) {
 	if d.Demo {
 		// Synthetic trend ends at the actual demo measurements.
 		for i := 96; i > 0; i-- {
-			copies := *now.Copies - i/40
+			copies := max(0, *now.Copies-i/40)
 			scarce := *now.Scarce + i/3
 			margin := *now.Margin + int64(i/6)*gib
 			d.History = append(d.History, point{now.At.Add(-time.Duration(i) * interval), now.Free + int64(i)*gib, &margin, &copies, &scarce})

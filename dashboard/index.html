@@ -20,7 +20,7 @@
         </div>
       </header>
       <div class="line">
-        <h1>Seedbox overview</h1>
+        <h1 id="heading">Seedbox overview</h1>
         <div id="tools">
           <button id="privacy" aria-pressed="false">Hide names</button>
           <button id="share" disabled>Share report</button>
@@ -44,6 +44,11 @@
           ><small role="status" id="result"></small>
         </div>
       </dialog>
+      <nav id="boxes" aria-label="Seedboxes" hidden>
+        <button id="back">← All boxes</button>
+        <select id="switch" aria-label="Switch box"></select>
+      </nav>
+      <div id="fleet" hidden></div>
       <div id="notice" role="alert"></div>
       <section id="insights" aria-label="Preservation"></section>
       <section id="cards" aria-label="Summary"></section>

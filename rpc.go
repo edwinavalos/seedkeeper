@@ -14,6 +14,7 @@ import (
 )
 
 type client struct {
+	prefix            string
 	endpoint, session string
 	http              *http.Client
 }
@@ -30,7 +31,7 @@ func connect(raw string) (*client, error) {
 	if u.Path == "" {
 		u.Path = "/transmission/rpc"
 	}
-	return &client{endpoint: u.String(), http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &client{prefix: "SEEDKEEPER_", endpoint: u.String(), http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (c *client) call(method string, args map[string]any, out any) error {
 	return c.callContext(context.Background(), method, args, out)
@@ -50,8 +51,8 @@ func (c *client) callContext(ctx context.Context, method string, args map[string
 		if c.session != "" {
 			req.Header.Set(key, c.session)
 		}
-		if pw, ok := os.LookupEnv("SEEDKEEPER_PASSWORD"); ok {
-			req.SetBasicAuth(os.Getenv("SEEDKEEPER_USER"), pw)
+		if pw, ok := os.LookupEnv(c.prefix + "PASSWORD"); ok {
+			req.SetBasicAuth(os.Getenv(c.prefix+"USER"), pw)
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {

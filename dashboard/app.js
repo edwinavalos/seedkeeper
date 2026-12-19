@@ -280,6 +280,10 @@ function invalidateReport() {
   for (const id of ["preview", "sample", "result"]) $(id).replaceChildren();
 }
 function lock() {
+  $("fleet").replaceChildren();
+  $("boxes").hidden = true;
+  $("switch").replaceChildren();
+  $("heading").textContent = "Seedkeeper";
   locked = true;
   rows = [];
   current = null;
@@ -290,8 +294,7 @@ function lock() {
   for (const id of ["cards", "insights", "charts", "period"])
     $(id).replaceChildren();
   invalidateReport();
-  for (const id of ["privacy", "lock", "refresh"])
-    $(id).disabled = true;
+  for (const id of ["privacy", "lock", "refresh"]) $(id).disabled = true;
   table();
   $("notice").textContent = "Reopen the original dashboard link to return.";
 }
@@ -299,27 +302,145 @@ $("lock").onclick = lock;
 $("range").onchange = () => {
   if (current) trends(current);
 };
+let selected = null,
+  generation = 0;
+function layout(fleet) {
+  $("fleet").hidden = !fleet;
+  for (const id of ["insights", "cards", "history", "share", "privacy"])
+    $(id).hidden = fleet;
+  document.querySelector(".list").hidden = fleet;
+}
+function navigate(index, push = true) {
+  if (locked) return;
+  if (push) history.pushState({ index }, "", "/");
+  generation++;
+  selected = index;
+  busy = false;
+  rows = [];
+  current = null;
+  $("query").value = "";
+  $("sort").value = "Seeds";
+  $("filter").value = "all";
+  $("notice").textContent = "";
+  for (const id of ["insights", "cards", "charts", "period", "fleet"])
+    $(id).replaceChildren();
+  invalidateReport();
+  table();
+  $("boxes").hidden = index == null;
+  layout(index == null);
+  if (index != null) $("switch").value = String(index);
+  $("heading").textContent =
+    index == null
+      ? "Fleet overview"
+      : $("switch").selectedOptions[0].textContent;
+  $("state").textContent = "Connecting…";
+  window.scrollTo(0, 0);
+  load();
+}
+$("back").onclick = () => navigate(null);
+$("switch").onchange = () => navigate(Number($("switch").value));
+window.addEventListener("popstate", (e) => {
+  const i = e.state?.index;
+  navigate(Number.isInteger(i) && $("switch").options[i] ? i : null, false);
+});
+function renderFleet(d) {
+  layout(true);
+  $("heading").textContent = "Fleet overview";
+  $("mode").textContent = d.Demo ? "Synthetic demo" : "Read only";
+  const live = d.Boxes.filter((b) => b.Online);
+  $("state").textContent = live.length
+    ? "Oldest sample " +
+      new Date(Math.min(...live.map((b) => Date.parse(b.Updated)))).toLocaleTimeString()
+    : "No boxes available";
+  const sum = (k) => live.reduce((a, b) => a + b[k], 0);
+  const below = live.filter((b) => b.Margin != null && b.Margin < 0).length;
+  const unknown = live.filter((b) => b.Margin == null).length;
+  const unavailable = d.Boxes.length - live.length;
+  const group = $("fleet");
+  $("switch").replaceChildren(...d.Boxes.map((b, i) => new Option(b.ID, i)));
+  group.innerHTML = `<section><article><h2>Connected · ${live.length} of ${d.Boxes.length} boxes</h2>
+ ${grid([
+   ["Free space", live.length ? fmt(sum("Free")) : "—"],
+   ["Download", rate(sum("Down"))],
+   ["Upload", rate(sum("Up"))],
+ ])}
+ <p>${below} below reserve · ${unknown} unknown forecasts · ${unavailable} unavailable</p></article>
+ <article><h2>Coverage · ${sum("Torrents")} entries</h2>
+ ${grid([
+   ["Unique torrents", d.UniqueTorrents],
+   ["Unique full seeds", d.UniqueFullSeeds],
+   ["Full copies", sum("FullSeeds")],
+ ])}
+ <p>${sum("Seeding")} seeding · ${sum("Attention")} needing attention</p></article></section>
+ <div class="line"><h2>Seedboxes</h2><small>Totals include responding boxes only. Reserves are per box.</small></div>
+ <div class="boxgrid"></div>`;
+  const cards = group.querySelector(".boxgrid");
+  for (const [i, b] of d.Boxes.entries()) {
+    const tile = document.createElement("article");
+    tile.className = "box";
+    const margin =
+      b.Margin == null
+        ? "Forecast unavailable"
+        : fmt(Math.abs(b.Margin)) +
+          (b.Margin < 0 ? " below reserve" : " above reserve");
+    tile.innerHTML = `<div class="line"><h2></h2><small class="${b.Online ? "" : "warn"}">${b.Online ? "● Connected" : "Unavailable"}</small></div>
+ ${
+   b.Online
+     ? `<b>${fmt(b.Free)} free</b>
+ ${b.Capacity >= b.Free && b.Capacity > 0 ? '<progress aria-label="Used space" max="' + b.Capacity + '" value="' + (b.Capacity - b.Free) + '"></progress>' : ""}
+ <p class="${b.Margin < 0 ? "warn" : ""}">${margin}</p>
+ ${grid([
+   ["Torrents", b.Torrents],
+   ["Seeding", b.Seeding],
+   ["Attention", b.Attention],
+ ])}
+ <p>↓ ${rate(b.Down)}　↑ ${rate(b.Up)}</p>
+ <p>${b.Snapshot ? b.Matched + " of " + b.Torrents + " matched" : "No recent snapshot"}${b.SaveFailed ? " · History write failed" : ""}</p>`
+     : "<p>Check connectivity and credentials. Other boxes are unaffected.</p>"
+ }
+ <button>Open dashboard →</button>`;
+    tile.querySelector("h2").textContent = b.ID;
+    const open = tile.querySelector("button");
+    open.setAttribute("aria-label", "Open " + b.ID);
+    open.onclick = () => navigate(i);
+    cards.append(tile);
+  }
+  $("notice").textContent = "";
+}
 async function load() {
   if (busy || locked) return;
+  const request = generation;
   busy = true;
   $("refresh").disabled = true;
   try {
-    const res = await fetch("/stats", { headers });
+    const res = await fetch(
+      selected == null ? "/stats" : "/stats?box=" + selected,
+      { headers },
+    );
+    if (request !== generation) return;
     if (res.status === 403) {
       lock();
       return;
     }
     if (!res.ok) throw Error();
     const d = await res.json();
-    if (!locked) render(d);
+    if (!locked && request === generation) {
+      if (d.Boxes) renderFleet(d);
+      else {
+        layout(false);
+        render(d);
+      }
+    }
   } catch {
-    if (locked) return;
+    if (locked || request !== generation) return;
     invalidateReport();
     $("notice").textContent =
       "Refresh failed. Check Transmission connectivity and credentials. Previous readings may be stale.";
   } finally {
-    busy = false;
-    $("refresh").disabled = locked;
+    if (request === generation) {
+      busy = false;
+      $("refresh").disabled = locked;
+    }
   }
 }
 $("refresh").onclick = load;
@@ -422,7 +543,8 @@ function report(d) {
 $("share").onclick = () => {
   if (!current || $("share").disabled) return;
   $("sample").textContent =
-    "Frozen sample from " + new Date(current.Updated).toLocaleString() +
+    "Frozen sample from " +
+    new Date(current.Updated).toLocaleString() +
     ". Reopen this report for the latest reading.";
   $("preview").textContent = JSON.stringify(report(current), null, 2);
   $("result").textContent = "";

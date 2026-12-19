@@ -6,7 +6,7 @@ Seedkeeper helps a preservation volunteer decide which scarce torrents fit on a 
 
 ## Dashboard preview
 
-Review torrents that need attention, measure full copies in low-seed swarms, and track storage and replication over time. All three screenshots use synthetic demo data.
+Review torrents that need attention, measure full copies in low-seed swarms, and track storage and replication over time. All screenshots use synthetic demo data.
 
 ![Seedkeeper desktop overview with preservation impact, attention filters, storage forecast and trend charts](docs/dashboard.png)
 
@@ -16,6 +16,32 @@ Review torrents that need attention, measure full copies in low-seed swarms, and
   <img src="docs/mobile-overview.png" width="300" alt="Mobile attention filters, low-seed copies and storage forecast">
   <img src="docs/mobile-torrents.png" width="300" alt="Mobile torrent details with client errors, disconnected peers and missing metadata">
 </p>
+
+## Multiple seedboxes
+
+![Three simulated seedboxes showing deduplicated coverage, per-box reserves and transfer rates](docs/fleet.png)
+
+Try `./seedkeeper dashboard --demo-fleet` offline. Open a box for its full dashboard, switch directly between boxes or choose **All boxes**. Counts of unique torrents and unique full seeds use distinct v1 hashes across responding boxes. Entries and full copies count each box independently. A full seed is a verified complete transfer actively seeding with no client error. Free space is summed for display only. Each box retains its own reserve.
+
+Create `fleet.local.json` with a unique lowercase ID and whole GiB reserve per box. Capacity is optional. Use 1–32 entries with IDs starting with a letter and containing only lowercase ASCII letters, digits or underscores, up to 32 characters.
+
+```json
+[
+  {"id":"cedar","reserve_gib":100,"capacity_gib":1024},
+  {"id":"harbor","reserve_gib":200,"capacity_gib":2048}
+]
+```
+
+```sh
+export SEEDKEEPER_CEDAR_RPC=https://cedar.example.org/transmission/rpc
+export SEEDKEEPER_HARBOR_RPC=https://harbor.example.org/transmission/rpc
+./seedkeeper dashboard --fleet fleet.local.json --feed feed.local.json --history-dir ./trends.local
+./seedkeeper plan feed.local.json --fleet fleet.local.json --box cedar
+```
+
+Replace the example URLs. Inject optional credentials through `SEEDKEEPER_CEDAR_USER`, `SEEDKEEPER_CEDAR_PASSWORD` and the corresponding variables for each other box. No global credentials are inherited. Give every independent storage slot a distinct endpoint. History is stored under each ID, so keep IDs stable. Use a new ID when changing storage. The optional feed is shared. Unreachable boxes are excluded from totals after a six-second overview deadline. A missing endpoint or invalid configuration stops startup.
+
+Use `--private` for anonymous box labels and torrent names. Plan and apply require one explicit `--box` with `--fleet`, replacing `--reserve-gib`. They inspect and operate on that target alone. There is no broadcast apply or automatic cross-box placement.
 
 ## First minute
 

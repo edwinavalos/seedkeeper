@@ -14,6 +14,9 @@ import (
 )
 
 const help = `Seedkeeper — choose scarce torrents for Transmission
+  seedkeeper dashboard --demo-fleet [--private] [--port 8080]
+  seedkeeper dashboard --fleet FILE [--feed FILE] [--history-dir DIR] [--private] [--port 8080]
+  seedkeeper plan|apply FILE --fleet CONFIG --box ID [--max-seeders N]
   seedkeeper dashboard --demo [--private] [--port 8080]
   seedkeeper dashboard --reserve-gib N [--feed FILE] [--capacity-gib N] [--history-dir DIR] [--private] [--port 8080]
   seedkeeper demo
@@ -37,13 +40,19 @@ func run(args []string) (report, error) {
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	fleet := fs.String("fleet", "", "")
+	box := fs.String("box", "", "")
 	reserveText := fs.String("reserve-gib", "", "")
 	limitText := fs.String("max-seeders", "2", "")
 	start := fs.Bool("start", false, "")
 	parseErr := parseOnce(fs, args[2:])
 	reserve, rerr := strconv.ParseUint(*reserveText, 10, 33)
 	limit, lerr := strconv.ParseUint(*limitText, 10, 31)
-	if parseErr != nil || fs.NArg() != 0 || rerr != nil || lerr != nil || (*start && args[0] != "apply") {
+	fleetMode := fs.Lookup("fleet").Value.(*singleValue).seen || fs.Lookup("box").Value.(*singleValue).seen
+	if fleetMode && (*fleet == "" || *box == "" || fs.Lookup("reserve-gib").Value.(*singleValue).seen) {
+		return report{}, errors.New("specify --fleet and --box together, using the configured reserve")
+	}
+	if parseErr != nil || fs.NArg() != 0 || (!fleetMode && rerr != nil) || lerr != nil || (*start && args[0] != "apply") {
 		return report{}, errors.New("invalid flags or missing --reserve-gib, see --help")
 	}
 	f, err := openFeed(args[1])
@@ -59,7 +68,36 @@ func run(args []string) (report, error) {
 	if err != nil {
 		return report{}, err
 	}
-	c, err := connect(endpoint())
+	var c *client
+	if fleetMode {
+		boxes, e := loadFleet(*fleet)
+		if e != nil {
+			return report{}, e
+		}
+		for _, b := range boxes {
+			if b.ID == *box {
+				c, err = b.connect()
+				reserve = *b.Reserve
+				break
+			}
+		}
+		if err != nil {
+			return report{}, err
+		}
+		if c == nil {
+			return report{}, errors.New("unknown fleet box")
+		}
+		// Resolve locally, without requiring credentials or RPC URLs for other boxes.
+		for _, other := range boxes {
+			if other.ID != *box {
+				if peer, e := other.connect(); e == nil && peer.endpoint == c.endpoint {
+					return report{}, errors.New("duplicate fleet RPC endpoint")
+				}
+			}
+		}
+	} else {
+		c, err = connect(endpoint())
+	}
 	if err != nil {
 		return report{}, err
 	}
