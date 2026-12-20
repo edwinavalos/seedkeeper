@@ -129,7 +129,7 @@ Apply recalculates the selection. For exact scope, follow the [filtered snapshot
 
 The Go alpha replaces the original Python CLI. Use the file path immediately after the verb, then flags. Ties now use a stable order per endpoint and optional instance ID. An older installed Python command can shadow the new binary, so use `./seedkeeper` to verify your checkout.
 
-[MIT license](LICENSE)
+[MITNC-1.0 license](LICENSE)
 
 ## Testing
 
